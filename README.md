@@ -83,7 +83,7 @@ Requirements:
 - Windows 10 or later
 - .NET 10 SDK
 - Microsoft Edge WebView2 Runtime
-- Python 3.12 or later when running the Python backend from source or a wheel
+- CPython 3.15.3 x64 for source, wheel and release builds
 
 From this directory, build or run the desktop host with:
 
@@ -215,6 +215,12 @@ package and its runtime dependencies there, and packages only that installed
 distribution. It does not install anything into the user's active Python
 environment.
 
+The build reads `.python-version` and checks CPython 3.15.3 x64 before replacing
+any build output. Use `-BootstrapPython` for an explicit interpreter. By default
+the script checks the source project's `.venv\Scripts\python.exe` (the sibling
+`../python` for wheel builds), then looks for `python` on PATH if that file is
+absent. It verifies the isolated environment and the bundled Python DLL as well.
+
 When a separate `local-web` checkout is available as sibling `../python`, run:
 
 ```powershell
@@ -248,8 +254,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1 `
 `-PythonSource` and `-PythonWheel` are mutually exclusive. The build installs the
 matching Playwright Chromium, verifies Microsoft's Authenticode signature on the
 WebView2 bootstrapper, publishes the .NET host as self-contained `win-x64`, and
-collects the applicable dependency license materials. Other runtime identifiers are
-not supported; the build also rejects a non-64-bit Python interpreter.
+collects the applicable dependency license materials. Only `win-x64` is supported.
 The generated Python license report explicitly includes PyInstaller and its
 dependency closure because its bootloader and runtime enter the distribution.
 

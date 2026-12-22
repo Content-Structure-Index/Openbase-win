@@ -125,6 +125,7 @@ class ReleaseContractTests(unittest.TestCase):
         release_directory = ROOT / "Release" / version
         archive_name = f"CSI-OpenBase-{version}-win-x64-portable.zip"
         self.assertEqual(plan["version"], version)
+        self.assertEqual(plan["pythonVersion"], "3.15.3")
         self.assertEqual(Path(plan["releaseDirectory"]), release_directory)
         self.assertEqual(Path(plan["portableDirectory"]), release_directory / "portable")
         self.assertEqual(Path(plan["installerDirectory"]), release_directory / "installer")

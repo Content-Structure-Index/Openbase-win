@@ -6,7 +6,7 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = "Wheel")]
     [string]$PythonWheel,
 
-    [string]$BootstrapPython = "python",
+    [string]$BootstrapPython,
     [string]$Configuration = "Release",
     [switch]$SkipInstaller,
     [switch]$SkipArchive,
@@ -26,6 +26,10 @@ if ($versionText -notmatch $versionPattern) {
     throw "VERSION must contain exactly x.x.xx with a patch from 10 through 99"
 }
 $releaseVersion = $Matches["version"]
+$requiredPythonVersion = [System.IO.File]::ReadAllText((Join-Path $winformRoot ".python-version")).Trim()
+if ($requiredPythonVersion -notmatch '^\d+\.\d+\.\d+$') {
+    throw ".python-version must contain a full Python version"
+}
 $releasesRoot = Join-Path $winformRoot "Release"
 $releaseDirectory = Join-Path $releasesRoot $releaseVersion
 $outputRoot = Join-Path $releaseDirectory "portable"
@@ -48,6 +52,7 @@ $installerScript = Join-Path $winformRoot "packaging\CSI.OpenBase.iss"
 if ($PlanOnly) {
     [ordered]@{
         version = $releaseVersion
+        pythonVersion = $requiredPythonVersion
         releaseDirectory = $releaseDirectory
         portableDirectory = $outputRoot
         installerDirectory = $installerOutput
@@ -107,7 +112,21 @@ if ($PSCmdlet.ParameterSetName -eq "Wheel") {
     $pythonInputDescription = "source $pythonInput"
 }
 
-$bootstrapCommand = Get-Command $BootstrapPython -ErrorAction Stop | Select-Object -First 1
+function Assert-BuildPython {
+    param([string]$Executable)
+
+    $actual = & $Executable -I -B -c "import platform, struct; print(platform.python_implementation(), platform.python_version(), platform.machine(), struct.calcsize('P') * 8)"
+    if ($LASTEXITCODE -ne 0 -or $actual -ne "CPython $requiredPythonVersion AMD64 64") {
+        throw "Expected CPython $requiredPythonVersion x64, got '$actual' at $Executable. Use -BootstrapPython to select the project interpreter."
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($BootstrapPython)) {
+    $projectRoot = if ($PythonWheel) { Join-Path $winformRoot "..\python" } else { $pythonInput }
+    $projectPython = Join-Path $projectRoot ".venv\Scripts\python.exe"
+    $BootstrapPython = if (Test-Path -LiteralPath $projectPython -PathType Leaf) { $projectPython } else { "python" }
+}
+$bootstrapCommand = Get-Command $BootstrapPython -CommandType Application -ErrorAction Stop | Select-Object -First 1
 $bootstrapExecutable = $bootstrapCommand.Source
 if (-not $bootstrapExecutable) {
     $bootstrapExecutable = $bootstrapCommand.Path
@@ -115,6 +134,7 @@ if (-not $bootstrapExecutable) {
 if (-not $bootstrapExecutable) {
     throw "Could not resolve the bootstrap Python executable: $BootstrapPython"
 }
+Assert-BuildPython $bootstrapExecutable
 
 $cleanPaths = @(
     $releaseDirectory,
@@ -136,22 +156,20 @@ New-Item -ItemType Directory -Path $playwrightBundle -Force | Out-Null
 New-Item -ItemType Directory -Path $webViewDirectory -Force | Out-Null
 
 Write-Host "Creating an isolated Python build environment from $pythonInputDescription..."
-& $bootstrapExecutable -m venv $pythonEnvironment
+& $bootstrapExecutable -I -m venv $pythonEnvironment
 if ($LASTEXITCODE -ne 0) { throw "Could not create the Python build environment" }
 $pythonExecutable = Join-Path $pythonEnvironment "Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $pythonExecutable -PathType Leaf)) {
     throw "The Python build environment did not create $pythonExecutable"
 }
-$pythonPointerWidth = (& $pythonExecutable -c "import struct; print(struct.calcsize('P') * 8)" |
-    Select-Object -Last 1).Trim()
-if ($LASTEXITCODE -ne 0 -or $pythonPointerWidth -ne "64") {
-    throw "The win-x64 build requires a 64-bit Python interpreter"
-}
+Assert-BuildPython $pythonExecutable
 
 & $pythonExecutable -m pip install --disable-pip-version-check --no-input -r $buildRequirements
 if ($LASTEXITCODE -ne 0) { throw "Could not install Windows build dependencies" }
 & $pythonExecutable -m pip install --disable-pip-version-check --no-input $pythonInput
 if ($LASTEXITCODE -ne 0) { throw "Could not install CSI OpenBase from $pythonInput" }
+& $pythonExecutable -m pip check
+if ($LASTEXITCODE -ne 0) { throw "The Python build environment has incompatible dependencies" }
 
 $pythonPackageVersion = & $pythonExecutable -c `
     "import importlib.metadata; print(importlib.metadata.version('csi-openbase'))"
@@ -238,6 +256,11 @@ if ($desktopProductVersion -ne $releaseVersion) {
 $backendOutput = Join-Path $backendDist "CSI.OpenBase.Backend"
 if (-not (Test-Path -LiteralPath $backendOutput -PathType Container)) {
     throw "PyInstaller did not create the expected backend directory: $backendOutput"
+}
+$pythonAbi = ([version]$requiredPythonVersion).ToString(2).Replace(".", "")
+$bundledPython = Get-Item -LiteralPath (Join-Path $backendOutput "_internal\python$pythonAbi.dll")
+if ($bundledPython.VersionInfo.ProductVersion -ne $requiredPythonVersion) {
+    throw "Bundled Python does not match $requiredPythonVersion"
 }
 $backendDestination = Join-Path $outputRoot "backend"
 New-Item -ItemType Directory -Path $backendDestination -Force | Out-Null

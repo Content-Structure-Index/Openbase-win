@@ -74,7 +74,7 @@ GitHub 仓库、程序版本和可执行文件更新日期。
 - Windows 10 或更高版本
 - .NET 10 SDK
 - Microsoft Edge WebView2 Runtime
-- 从源码或 wheel 运行 Python 后端时，需要 Python 3.12 或更高版本
+- 从源码或 wheel 运行后端和打包时均使用 CPython 3.15.3 x64
 
 在本目录中构建或运行桌面宿主：
 
@@ -191,6 +191,11 @@ WebView2 消息调用宿主的原生目录选择器。Python 后端负责验证�
 Python 环境，安装指定包及其运行依赖，并且只打包该隔离环境中的已安装发行版，不会
 向用户当前使用的 Python 环境安装任何内容。
 
+构建脚本从 `.python-version` 读取版本，在清理旧产物前校验 CPython 3.15.3 x64。
+可用 `-BootstrapPython` 指定独立解释器。默认优先使用源码项目中的
+`.venv\Scripts\python.exe`（使用 wheel 时查找相邻的 `../python`），找不到该文件
+时才尝试 PATH 中的 `python`。脚本还会复核隔离环境及最终打包的 Python DLL 版本。
+
 如果相邻的 `../python` 目录中存在独立的 `local-web` 仓库，可以运行：
 
 ```powershell
@@ -223,8 +228,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1 `
 
 `-PythonSource` 与 `-PythonWheel` 互斥。构建会安装匹配的 Playwright Chromium，验证
 WebView2 引导程序的 Microsoft Authenticode 签名，将 .NET 宿主发布为自包含的
-`win-x64` 应用，并收集相应的依赖许可证。其他运行时标识符不受支持；构建也会拒绝
-非 64 位 Python 解释器。生成的 Python 许可证报告会明确包含 PyInstaller 及其依赖
+`win-x64` 应用，并收集相应的依赖许可证。当前仅支持 `win-x64`。
+生成的 Python 许可证报告会明确包含 PyInstaller 及其依赖
 闭包，因为其引导程序和运行时会进入发行包。
 
 发布产物保存在项目内：
